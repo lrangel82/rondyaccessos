@@ -1903,13 +1903,14 @@ class DataRawRondin(
         val result = mutableListOf<List<Any>>()
         run loop@{
             rows.forEach { row ->
+                if (row.size < 4) return@forEach
                 val _rcalle = row[1].toString().uppercase()
                 val _rnumer = row[2].toString().uppercase()
                 if (_rcalle == _calle && _rnumer == _numero) {
                     //Concidencia exacta
                     result.clear()
                     result.add(row)
-                    return@loop
+                    //return@loop
                 }
             }
         }

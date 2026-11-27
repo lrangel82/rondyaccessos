@@ -127,7 +127,7 @@
                     android:layout_gravity="top|end"
                     android:layout_margin="8dp"
                     android:background="#80000000"
-                    android:src="@android:drawable/ic_menu_camera"
+                    android:src="@android:drawable/ic_menu_view"
                     app:tint="#FFFFFF" />
 
                 <ImageView
