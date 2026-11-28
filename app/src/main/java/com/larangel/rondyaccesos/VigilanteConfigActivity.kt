@@ -21,8 +21,10 @@ import com.larangel.rondyaccesos.common.UCMCallManager
 import com.larangel.rondyaccesos.salida.SalidaVehicularActivity
 import com.larangel.rondyaccesos.salida.SalidaPeatonalActivity
 import com.larangel.rondyaccesos.vehicular.IngresoVehicularActivity
+import com.larangel.rondyaccesos.vehicular.DescubrimientoCamarasActivity
 import com.larangel.rondyaccesos.peatonal.IngresoPeatonalActivity
 import com.larangel.rondyaccesos.utils.telefonoParaTwilio
+import java.net.Socket
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
@@ -268,6 +270,84 @@ class VigilanteConfigActivity : AppCompatActivity() {
         binding.btnBuscarAmigosRED.setOnClickListener {
             lifecycleScope.launch { networkManager.realizarHandshakeInicial(force = true) }
         }
+
+        // --- CÁMARAS DE PLACAS (ANPR) ---
+        binding.btnBuscarIngreso.setOnClickListener {
+            val intent = Intent(this, DescubrimientoCamarasActivity::class.java).apply {
+                putExtra("TARGET_CAMERA", "INGRESO")
+            }
+            startActivity(intent)
+        }
+
+        binding.btnBuscarSalida.setOnClickListener {
+            val intent = Intent(this, DescubrimientoCamarasActivity::class.java).apply {
+                putExtra("TARGET_CAMERA", "SALIDA")
+            }
+            startActivity(intent)
+        }
+
+        binding.btnGuardarCamaras.setOnClickListener {
+            val user = binding.etRstpUser.text.toString()
+            val pass = binding.etRstpPass.text.toString()
+            mySettings.saveString("RSTP_USER", user)
+            mySettings.saveString("RSTP_PASS", pass)
+
+            val ipIn = binding.etIpIngreso.text.toString()
+            val portIn = binding.etPortIngreso.text.toString().ifEmpty { "554" }
+            val streamIn = binding.etStreamIngreso.text.toString().ifEmpty { "stream2" }
+            val jsonIn = "{\"ip\":\"$ipIn\",\"port\":\"$portIn\",\"stream\":\"$streamIn\"}"
+            mySettings.saveString("URL_CAMARA_PLACAS_INGRESO", jsonIn)
+
+            val ipOut = binding.etIpSalida.text.toString()
+            val portOut = binding.etPortSalida.text.toString().ifEmpty { "554" }
+            val streamOut = binding.etStreamSalida.text.toString().ifEmpty { "stream2" }
+            val jsonOut = "{\"ip\":\"$ipOut\",\"port\":\"$portOut\",\"stream\":\"$streamOut\"}"
+            mySettings.saveString("URL_CAMARA_PLACAS_SALIDA", jsonOut)
+
+            networkManager.logToConsole("ConfigTest", "✅ Configuración de cámaras de placas guardada correctamente.")
+            Toast.makeText(this, "✅ Cámaras Guardadas", Toast.LENGTH_SHORT).show()
+        }
+
+        binding.btnTestCamaras.setOnClickListener {
+            val ipIn = binding.etIpIngreso.text.toString()
+            val portIn = binding.etPortIngreso.text.toString().toIntOrNull() ?: 554
+            val ipOut = binding.etIpSalida.text.toString()
+            val portOut = binding.etPortSalida.text.toString().toIntOrNull() ?: 554
+
+            networkManager.logToConsole("ConfigTest", "Test Conexión Cámaras de Placas...")
+            lifecycleScope.launch(Dispatchers.IO) {
+                if (ipIn.isNotEmpty()) {
+                    try {
+                        val socket = Socket()
+                        socket.connect(java.net.InetSocketAddress(ipIn, portIn), 2000)
+                        socket.close()
+                        networkManager.logToConsole("ConfigTest", "✅ Ingreso: Puerto $portIn abierto en IP $ipIn")
+                    } catch (e: Exception) {
+                        networkManager.logToConsole("ConfigTest", "❌ Ingreso: No se pudo conectar a $ipIn:$portIn (${e.message})")
+                    }
+                } else {
+                    networkManager.logToConsole("ConfigTest", "⚠️ Ingreso: IP vacía, omitiendo test.")
+                }
+
+                if (ipOut.isNotEmpty()) {
+                    try {
+                        val socket = Socket()
+                        socket.connect(java.net.InetSocketAddress(ipOut, portOut), 2000)
+                        socket.close()
+                        networkManager.logToConsole("ConfigTest", "✅ Salida: Puerto $portOut abierto en IP $ipOut")
+                    } catch (e: Exception) {
+                        networkManager.logToConsole("ConfigTest", "❌ Salida: No se pudo conectar a $ipOut:$portOut (${e.message})")
+                    }
+                } else {
+                    networkManager.logToConsole("ConfigTest", "⚠️ Salida: IP vacía, omitiendo test.")
+                }
+            }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        loadSavedConfig()
     }
 
     private fun observeLogs() {
@@ -285,6 +365,19 @@ class VigilanteConfigActivity : AppCompatActivity() {
     }
 
     private fun loadSavedConfig() {
+        binding.etRstpUser.setText(mySettings.getString("RSTP_USER", "admin"))
+        binding.etRstpPass.setText(mySettings.getString("RSTP_PASS", ""))
+
+        val jsonIngreso = mySettings.getJson("URL_CAMARA_PLACAS_INGRESO")
+        binding.etIpIngreso.setText(jsonIngreso["ip"]?.jsonPrimitive?.content ?: "")
+        binding.etPortIngreso.setText(jsonIngreso["port"]?.jsonPrimitive?.content ?: "554")
+        binding.etStreamIngreso.setText(jsonIngreso["stream"]?.jsonPrimitive?.content ?: "stream2")
+
+        val jsonSalida = mySettings.getJson("URL_CAMARA_PLACAS_SALIDA")
+        binding.etIpSalida.setText(jsonSalida["ip"]?.jsonPrimitive?.content ?: "")
+        binding.etPortSalida.setText(jsonSalida["port"]?.jsonPrimitive?.content ?: "554")
+        binding.etStreamSalida.setText(jsonSalida["stream"]?.jsonPrimitive?.content ?: "stream2")
+
         // Cargar Modo de Satélite actual y pintar el botón
         val currentMode = mySettings.getString("SATELITE_NODE_MODE", "")
         if (currentMode.isNotEmpty()) {

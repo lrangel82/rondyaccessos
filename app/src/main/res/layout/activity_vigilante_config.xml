@@ -428,7 +428,167 @@
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
 
-        <!-- SECCIÓN 4: CONSOLA Y RED -->
+        <!-- SECCIÓN 4: CÁMARAS DE PLACAS (ANPR - INGRESO Y SALIDA) -->
+        <com.google.android.material.card.MaterialCardView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            app:cardCornerRadius="12dp"
+            app:cardElevation="4dp"
+            android:layout_marginBottom="16dp">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:padding="16dp">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="4. Configuración de Cámaras de Placas (ANPR)"
+                    android:textStyle="bold"
+                    android:textSize="16sp"
+                    android:layout_marginBottom="12dp"/>
+
+                <!-- Credenciales RTSP Globales -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal"
+                    android:layout_marginBottom="8dp">
+
+                    <EditText
+                        android:id="@+id/etRstpUser"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:hint="RTSP User (ej. admin)" />
+
+                    <EditText
+                        android:id="@+id/etRstpPass"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:hint="RTSP Pass"
+                        android:inputType="textPassword" />
+                </LinearLayout>
+
+                <!-- Cámara Placas Ingreso -->
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Cámara Placas Ingreso:"
+                    android:textStyle="bold"
+                    android:layout_marginTop="8dp"/>
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal">
+
+                    <EditText
+                        android:id="@+id/etIpIngreso"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="2"
+                        android:hint="IP (192.168.x.x)" />
+
+                    <EditText
+                        android:id="@+id/etPortIngreso"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:hint="Puerto"
+                        android:text="554"
+                        android:inputType="number" />
+
+                    <EditText
+                        android:id="@+id/etStreamIngreso"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="2"
+                        android:hint="Stream (ej. stream2)" />
+                </LinearLayout>
+
+                <Button
+                    android:id="@+id/btnBuscarIngreso"
+                    style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="🔍 Buscar Cámaras Red para Ingreso" />
+
+                <!-- Cámara Placas Salida -->
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Cámara Placas Salida:"
+                    android:textStyle="bold"
+                    android:layout_marginTop="12dp"/>
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal">
+
+                    <EditText
+                        android:id="@+id/etIpSalida"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="2"
+                        android:hint="IP (192.168.x.x)" />
+
+                    <EditText
+                        android:id="@+id/etPortSalida"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:hint="Puerto"
+                        android:text="554"
+                        android:inputType="number" />
+
+                    <EditText
+                        android:id="@+id/etStreamSalida"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="2"
+                        android:hint="Stream (ej. stream2)" />
+                </LinearLayout>
+
+                <Button
+                    android:id="@+id/btnBuscarSalida"
+                    style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="🔍 Buscar Cámaras Red para Salida" />
+
+                <!-- Botones Guardar y Test -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal"
+                    android:layout_marginTop="12dp">
+
+                    <Button
+                        android:id="@+id/btnTestCamaras"
+                        style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="Test Conexión" />
+
+                    <Button
+                        android:id="@+id/btnGuardarCamaras"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:layout_marginStart="8dp"
+                        android:text="Guardar Cámaras" />
+                </LinearLayout>
+
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
+
+        <!-- SECCIÓN 5: CONSOLA Y RED -->
         <Button android:id="@+id/btnBuscarAmigosRED" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Escanear Red (Modo Satélite)" style="@style/Widget.MaterialComponents.Button.Icon" app:icon="@android:drawable/ic_menu_search"/>
 
         <ScrollView android:id="@+id/scrollConsole" android:layout_width="match_parent" android:layout_height="150dp" android:background="#000" android:layout_marginTop="8dp" android:padding="8dp">

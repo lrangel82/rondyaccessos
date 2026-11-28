@@ -53,6 +53,13 @@
         android:textColor="#FFFFFF"
         android:visibility="visible" />
 
+    <!-- VLCVideoLayout dummy para que LibVLC active el pipeline vout y permita tomar snapshots -->
+    <org.videolan.libvlc.util.VLCVideoLayout
+        android:id="@+id/vlcDummySurface"
+        android:layout_width="1dp"
+        android:layout_height="1dp"
+        android:visibility="gone" />
+
     <!-- Grid controlado para renderizar las tarjetas con los cuadros capturados -->
     <GridView
         android:id="@+id/gridViewCamarasLocalizadas"
@@ -63,5 +70,33 @@
         android:numColumns="2"
         android:horizontalSpacing="8dp"
         android:verticalSpacing="8dp" />
+
+    <!-- Consola de Log en vivo -->
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="Consola de Búsqueda:"
+        android:textColor="#00D4FF"
+        android:textSize="14sp"
+        android:textStyle="bold"
+        android:layout_marginTop="8dp" />
+
+    <ScrollView
+        android:id="@+id/scrollConsole"
+        android:layout_width="match_parent"
+        android:layout_height="120dp"
+        android:background="#0A0E14"
+        android:padding="8dp"
+        android:layout_marginTop="4dp">
+
+        <TextView
+            android:id="@+id/txtConsole"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:fontFamily="monospace"
+            android:text="Esperando inicio de escaneo..."
+            android:textColor="#00E676"
+            android:textSize="12sp" />
+    </ScrollView>
 
 </LinearLayout>

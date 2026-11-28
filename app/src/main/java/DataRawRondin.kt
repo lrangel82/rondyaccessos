@@ -149,17 +149,53 @@ class DataRawRondin(
         val now = System.currentTimeMillis()
         val isConnected = isNetworkAvailable()
 
-        if (state.cache != null && (now - state.timestamp <= CACHE_DURATION_MS || !isConnected) && !forceLoad)
-            return state.cache!!
+        // 1. Si hay caché en memoria y NO es forceLoad
+        if (state.cache != null && !forceLoad) {
+            val cachedData = state.cache!!
+            // Si el tiempo desde el último reload es MAYOR a CACHE_DURATION_MS y hay red, actualizamos en background
+            if ((now - state.timestamp > CACHE_DURATION_MS) && isConnected) {
+                coroutineScopeObject.launch(Dispatchers.IO) {
+                    try {
+                        val freshData = fetcher()
+                        mySettings.saveList("${table.cacheKey}_CACHE", freshData as List<List<String>>)
+                        mySettings.saveLong(table.timestampKey, System.currentTimeMillis())
+                        state.cache = freshData
+                        state.timestamp = System.currentTimeMillis()
+                        Log.i(TAG, "SmartCache actualizado en background (expiró CACHE_DURATION_MS) para ${table.cacheKey}")
+                    } catch (e: Exception) {
+                        Log.e(TAG, "Error actualizando caché en background (${table.cacheKey}): ${e.message}")
+                    }
+                }
+            }
+            return cachedData
+        }
 
+        // 2. Si hay caché en disco y NO es forceLoad
         val diskCache = mySettings.getList("${table.cacheKey}_CACHE") ?: emptyList()
         val diskTs = mySettings.getLong(table.timestampKey, 0L)
-        if (diskCache.isNotEmpty() && (now - diskTs <= CACHE_DURATION_MS || !isConnected) && !forceLoad) {
+        if (diskCache.isNotEmpty() && !forceLoad) {
             state.cache = diskCache
             state.timestamp = diskTs
+
+            // Si el tiempo desde el último reload es MAYOR a CACHE_DURATION_MS y hay red, actualizamos en background
+            if ((now - diskTs > CACHE_DURATION_MS) && isConnected) {
+                coroutineScopeObject.launch(Dispatchers.IO) {
+                    try {
+                        val freshData = fetcher()
+                        mySettings.saveList("${table.cacheKey}_CACHE", freshData as List<List<String>>)
+                        mySettings.saveLong(table.timestampKey, System.currentTimeMillis())
+                        state.cache = freshData
+                        state.timestamp = System.currentTimeMillis()
+                        Log.i(TAG, "SmartCache de disco actualizado en background (expiró CACHE_DURATION_MS) para ${table.cacheKey}")
+                    } catch (e: Exception) {
+                        Log.e(TAG, "Error actualizando caché de disco en background (${table.cacheKey}): ${e.message}")
+                    }
+                }
+            }
             return diskCache
         }
 
+        // 3. Caché vacío o forceLoad == true: Bloquear hasta terminar la carga inicial (primera vez)
         return if (isConnected) {
             withContext(Dispatchers.IO) {
                 try {
@@ -2087,35 +2123,54 @@ class DataRawRondin(
         return result as List<TipoAccesos>
     }
 
-    // --- PARSEADORES DE FECHA TOLERANTES (Tu lógica de la Parte 1) ---
+    companion object {
+        private val FORMATTER_ISO = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
+        private val FORMATTER_DMY_SINGLE_H = DateTimeFormatter.ofPattern("d/MM/yyyy H:mm:ss")
+        private val FORMATTER_DMY_DOUBLE_H = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm:ss")
+
+        private val DATE_FORMATTERS = listOf(
+            DateTimeFormatter.ofPattern("d/MM/yyyy"),
+            DateTimeFormatter.ofPattern("yyyy/MM/dd"),
+            DateTimeFormatter.ofPattern("yyyy-MM-dd"),
+            DateTimeFormatter.ofPattern("dd-MM-yyyy"),
+            DateTimeFormatter.ofPattern("dd/MM/yyyy"),
+            DateTimeFormatter.ofPattern("MM-dd-yyyy"),
+            DateTimeFormatter.ofPattern("MM/dd/yyyy"),
+            DateTimeFormatter.ofPattern("M/dd/yyyy"),
+            DateTimeFormatter.ofPattern("yyyyMMdd")
+        )
+    }
+
+    // --- PARSEADORES DE FECHA TOLERANTES (Optimizado con Formateadores en Caché) ---
     fun parseLenientDateTime(dateTimeString: String): LocalDateTime {
-        val formats = listOf("d/MM/yyyy H:mm:ss", "yyyy-MM-dd HH:mm:ss", "dd/MM/yyyy HH:mm:ss")
-            .map { DateTimeFormatter.ofPattern(it) }
-        for (format in formats) {
-            try { return LocalDateTime.parse(dateTimeString, format) } catch (e: Exception) {}
+        if (dateTimeString.isBlank()) return LocalDateTime.MIN
+        try {
+            if (dateTimeString.contains("-")) {
+                return LocalDateTime.parse(dateTimeString, FORMATTER_ISO)
+            } else if (dateTimeString.contains("/")) {
+                return try {
+                    LocalDateTime.parse(dateTimeString, FORMATTER_DMY_DOUBLE_H)
+                } catch (e: Exception) {
+                    LocalDateTime.parse(dateTimeString, FORMATTER_DMY_SINGLE_H)
+                }
+            }
+        } catch (e: Exception) {
+            try { return LocalDateTime.parse(dateTimeString, FORMATTER_ISO) } catch (_: Exception) {}
+            try { return LocalDateTime.parse(dateTimeString, FORMATTER_DMY_DOUBLE_H) } catch (_: Exception) {}
+            try { return LocalDateTime.parse(dateTimeString, FORMATTER_DMY_SINGLE_H) } catch (_: Exception) {}
         }
         return LocalDateTime.MIN
     }
-    private fun parseLenientDate(dateTimeString: String): LocalDate {
-        val formats = listOf(
-            "d/MM/yyyy",
-            "yyyy/MM/dd",
-            "yyyy-MM-dd",
-            "dd-MM-yyyy",
-            "dd/MM/yyyy",
-            "MM-dd-yyyy",
-            "MM/dd/yyyy",
-            "M/dd/yyyy",
-            "yyyyMMdd"
-        ).map { DateTimeFormatter.ofPattern(it) }
 
-        for (format in formats) {
+    private fun parseLenientDate(dateTimeString: String): LocalDate {
+        if (dateTimeString.isBlank()) return LocalDate.MIN
+        for (format in DATE_FORMATTERS) {
             try {
                 return LocalDate.parse(dateTimeString, format)
             } catch (e: Exception) {
-                // Try the next format if parsing fails
+                // Siguiente formato
             }
         }
-        return LocalDate.MIN // Return null if no format matches
+        return LocalDate.MIN
     }
 }

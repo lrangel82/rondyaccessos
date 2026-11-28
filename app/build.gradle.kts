@@ -12,8 +12,8 @@ android {
         applicationId = "com.larangel.rondyaccesos"
         minSdk = 29
         targetSdk = 36
-        versionCode = 1
-        versionName = "1.0 ARGOS"
+        versionCode = 3
+        versionName = "3.0 ARGOS"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -38,6 +38,9 @@ android {
         viewBinding = true
     }
     packaging {
+        jniLibs {
+            useLegacyPackaging = true
+        }
         resources {
             excludes += "META-INF/INDEX.LIST"
             // Opcional: Añade estos también de forma preventiva para librerías de Google

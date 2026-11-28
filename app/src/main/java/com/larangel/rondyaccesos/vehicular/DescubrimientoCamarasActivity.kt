@@ -12,6 +12,7 @@ import com.larangel.rondyaccesos.RondyApplication
 import com.larangel.rondyaccesos.models.MySettings
 import com.larangel.rondyaccesos.models.sockets.RondyNetworkManager
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.sync.withPermit
 import java.net.InetSocketAddress
 import java.net.Socket
@@ -29,15 +30,16 @@ class DescubrimientoCamarasActivity : AppCompatActivity() {
     private val listaUrlsEncontradas = mutableListOf<String>()
     private val listaCamarasAdapterData = mutableListOf<Pair<String, Bitmap>>()
     private lateinit var adapter: CamarasGridAdapter
-    private lateinit var mySettings: MySettings // Asegura inyectar o leer tu clase de persistencia
+    private lateinit var mySettings: MySettings
+    private val networkManager by lazy { (application as RondyApplication).networkManager }
 
     private var miIp: String = ""
 
-    // Listado determinista de rutas de fabricantes (Hikvision, Dahua, Steren, Reolink, Genéricas)
     private val sufijosStreamsProbar = listOf(
         "stream",
         "h264_vga.sdp",
         "cam/realmonitor?channel=1&subtype=0",
+        "cam/realmonitor?channel=1&subtype=1",
         "stream1",
         "stream2",
         "Preview_01_main"
@@ -47,7 +49,8 @@ class DescubrimientoCamarasActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_descubrimiento_camaras)
 
-        mySettings = MySettings(this) // Inicialización de tu utilería de caché
+        mySettings = MySettings(this)
+        observeLogs()
 
         txtSubred = findViewById(R.id.txtSubredEscaneo)
         btnEscanear = findViewById(R.id.btnIniciarEscaneoLan)
@@ -57,26 +60,58 @@ class DescubrimientoCamarasActivity : AppCompatActivity() {
         adapter = CamarasGridAdapter()
         gridView.adapter = adapter
 
-        // 🌟 REGLA: Si ya existían cámaras guardadas en el caché previamente, las cargamos de inmediato
         cargarCamarasDesdeCacheExistente()
 
         btnEscanear.setOnClickListener {
-            ejecutarEscaneoDeRedCompleto(txtSubred.text.toString().trim())
+            val cidr = txtSubred.text.toString().trim()
+            networkManager.logToConsole("DescubrimientoCamaras", "Iniciando escaneo LAN en: $cidr")
+            ejecutarEscaneoDeRedCompleto(cidr)
         }
 
+        val targetCamera = intent.getStringExtra("TARGET_CAMERA") ?: "INGRESO"
         gridView.setOnItemClickListener { _, _, position, _ ->
             val urlSeleccionada = listaUrlsEncontradas[position]
-            // Guardamos de forma persistente la URL ganadora para la cámara de placas por defecto
+            val jsonConfig = parseRtspUrlToJson(urlSeleccionada)
+            if (targetCamera == "SALIDA") {
+                mySettings.saveString("URL_CAMARA_PLACAS_SALIDA", jsonConfig)
+            } else {
+                mySettings.saveString("URL_CAMARA_PLACAS_INGRESO", jsonConfig)
+            }
             mySettings.saveString("URL_CAMARA_PLACAS_PREFERIDA", urlSeleccionada)
-            Toast.makeText(this, "Cámara configurada por defecto correctamente.", Toast.LENGTH_LONG).show()
-            finish() // Regresa a la pantalla principal
+            networkManager.logToConsole("DescubrimientoCamaras", "✅ Cámara de Placas ($targetCamera) configurada: $urlSeleccionada")
+            Toast.makeText(this, "Cámara de Placas ($targetCamera) configurada correctamente.", Toast.LENGTH_LONG).show()
+            finish()
         }
 
-        //Defualt mascara subred
         miIp = (application as RondyApplication).networkManager.getMiIp()
-        // Extraer el prefijo (ej: de 192.168.1.50 a 192.168.1.)
         val prefix = miIp.substringBeforeLast(".") + ".0/24"
         txtSubred.setText(prefix)
+    }
+
+    private fun observeLogs() {
+        lifecycleScope.launch {
+            networkManager.consoleLogs.collectLatest { logs ->
+                val txtConsole = findViewById<TextView>(R.id.txtConsole)
+                val scrollConsole = findViewById<ScrollView>(R.id.scrollConsole)
+                txtConsole?.text = logs.joinToString("\n")
+                scrollConsole?.post {
+                    scrollConsole.fullScroll(View.FOCUS_DOWN)
+                }
+            }
+        }
+    }
+
+    private fun parseRtspUrlToJson(rtspUrl: String): String {
+        try {
+            val cleanUrl = rtspUrl.substringAfter("@")
+            val ip = cleanUrl.substringBefore(":")
+            val portAndStream = cleanUrl.substringAfter(":")
+            val port = portAndStream.substringBefore("/")
+            val stream = portAndStream.substringAfter("/")
+            return "{\"ip\":\"$ip\",\"port\":\"$port\",\"stream\":\"$stream\"}"
+        } catch (e: Exception) {
+            return "{\"ip\":\"\",\"port\":\"554\",\"stream\":\"stream\"}"
+        }
     }
 
     private fun cargarCamarasDesdeCacheExistente() {
@@ -111,65 +146,58 @@ class DescubrimientoCamarasActivity : AppCompatActivity() {
         listaCamarasAdapterData.clear()
         adapter.notifyDataSetChanged()
 
+        networkManager.logToConsole("DescubrimientoCamaras", "🚀 Iniciando escaneo de red en segmento: $segmentoCidr")
+
         lifecycleScope.launch(Dispatchers.IO) {
-            // Extraer el prefijo base de la IP (Ej: "192.168.1.") asumiendo /24 por simplicidad técnica
             val baseIp = segmentoCidr.substringBeforeLast(".") + "."
             val rstp_user= mySettings.getString("RSTP_USER", "admin")
             val rstp_pass= mySettings.getString("RSTP_PASS", "admin123")
-            val passwordCamara = "${rstp_user}:${rstp_pass}" // Lee tus credenciales
+            val passwordCamara = "${rstp_user}:${rstp_pass}"
             val semaforo = kotlinx.coroutines.sync.Semaphore(15)
 
             val deferreds = (1..254).map { host ->
-            //val deferreds = (66..68).map { host ->
                 async {
                     semaforo.withPermit {
                         val ipAProbar = "$baseIp$host"
-                        if (ipAProbar == miIp) return@async // Ignorar mi propia IP)
-                        // Actualizar texto de qué IP se está probando actualmente
+                        if (ipAProbar == miIp) return@async
                         withContext(Dispatchers.Main) {
                             txtDetalle.text = "Probando: $ipAProbar"
                         }
                         if (verificarPuertoAbierto(ipAProbar, 554, timeoutMs = 800)) {
-                            // El puerto RTSP está abierto. Procedemos a escanear los sufijos uno por uno
+                            networkManager.logToConsole("DescubrimientoCamaras", "🔓 Puerto 554 abierto en IP: $ipAProbar. Validando RTSP...")
                             for (sufijo in sufijosStreamsProbar) {
-                                val urlCompletaRtsp =
-                                    "rtsp://$passwordCamara@$ipAProbar:554/$sufijo"
-                                // rtsp://luisrangel:mevale14@172.16.1.67:554/stream2
+                                val urlCompletaRtsp = "rtsp://$passwordCamara@$ipAProbar:554/$sufijo"
                                 val bitmapCapturado = validarYCapturarFrameRtsp(urlCompletaRtsp)
 
                                 if (bitmapCapturado != null) {
+                                    networkManager.logToConsole("DescubrimientoCamaras", "✅ ¡Cámara ANPR encontrada!: $urlCompletaRtsp")
                                     withContext(Dispatchers.Main) {
                                         listaUrlsEncontradas.add(urlCompletaRtsp)
-                                        listaCamarasAdapterData.add(
-                                            Pair(
-                                                urlCompletaRtsp,
-                                                bitmapCapturado
-                                            )
-                                        )
+                                        listaCamarasAdapterData.add(Pair(urlCompletaRtsp, bitmapCapturado))
                                         adapter.notifyDataSetChanged()
                                     }
                                     break
+                                }else{
+                                    networkManager.logToConsole("DescubrimientoCamaras", "  --->>> ❌ No se pudo obtenre imagen de la cámara: $urlCompletaRtsp")
                                 }
                             }
                         }
 
-                        // Actualizar barra de progreso al terminar con esta IP
                         val actual = ipsProcesadas.incrementAndGet()
                         withContext(Dispatchers.Main) {
                             progressEscaneo.progress = actual
                             if (actual >= 254) {
                                 txtDetalle.text = "Escaneo completado"
-                                // Opcional: ocultar barra tras unos segundos
                             }
                         }
                     }
                 }
             }
 
-            deferreds.awaitAll() // Esperamos a que los 254 hilos terminen
+            deferreds.awaitAll()
 
-            // Guardamos la lista total de URLs válidas descubiertas en el caché del dispositivo
             mySettings.saveSingleList("CACHE_CAMARAS_LAN_LOCALIZADAS", listaUrlsEncontradas)
+            networkManager.logToConsole("DescubrimientoCamaras", "🏁 Escaneo finalizado. Se encontraron ${listaUrlsEncontradas.size} cámaras.")
 
             withContext(Dispatchers.Main) {
                 btnEscanear.isEnabled = true
@@ -195,14 +223,13 @@ class DescubrimientoCamarasActivity : AppCompatActivity() {
     }
 
     private suspend fun validarYCapturarFrameRtsp(urlRtsp: String): Bitmap? = withContext(Dispatchers.IO) {
-        var resultado: Bitmap? = null
-        val vlcArgs = arrayListOf(
-            "--rtsp-tcp",                // Forzar TCP para evitar pérdida de paquetes en el escaneo
-            "--network-caching=500",      // Buffer bajo para velocidad
-            "--no-audio",                 // No necesitamos audio para la validación
-            "--no-stats",
-            "--swscale-mode=0"            // Optimizar escalado
-        )
+        var esValida = false
+        val vlcArgs = ArrayList<String>().apply {
+            add("--rtsp-tcp")
+            add("--network-caching=300")
+            add("--no-audio")
+            add("--no-stats")
+        }
 
         var vlcCore: LibVLC? = null
         var player: MediaPlayer? = null
@@ -213,62 +240,37 @@ class DescubrimientoCamarasActivity : AppCompatActivity() {
             player = MediaPlayer(vlcCore)
             mediaObj = Media(vlcCore, android.net.Uri.parse(urlRtsp))
 
-            // Opciones de media para acelerar la apertura
             mediaObj.addOption(":clock-jitter=0")
             mediaObj.addOption(":clock-synchro=0")
+            mediaObj.addOption(":rtsp-caching=300")
 
             player.media = mediaObj
             player.play()
 
-            // Bucle de espera inteligente (Timeout de 3 segundos)
-            val timeout = 3000L
+            val timeout = 4000L
             val startTime = System.currentTimeMillis()
 
             while (System.currentTimeMillis() - startTime < timeout) {
-                // Verificamos si ya enganchó el stream
                 if (player?.isPlaying == true) {
-                    val snapshotFile = java.io.File(cacheDir, "snap_${System.currentTimeMillis()}.png")
-                    val path = snapshotFile.absolutePath
-
-                    // Usamos Reflexión para invocar el método oculto en el binario nativo
-                    val exito = try {
-                        val method = player!!.javaClass.getMethod(
-                            "takeSnapshot",
-                            Int::class.javaPrimitiveType,
-                            String::class.java,
-                            Int::class.javaPrimitiveType,
-                            Int::class.javaPrimitiveType
-                        )
-                        method.invoke(player, 0, path, 0, 0) as Boolean
-                    } catch (e: Exception) {
-                        Log.e("RondyScan", "El método takeSnapshot no está disponible en este binario")
-                        false
-                    }
-
-                    if (exito) {
-                        delay(400) // Tiempo para que el decoder nativo termine de escribir el archivo
-                        if (snapshotFile.exists() && snapshotFile.length() > 0) {
-                            val options = BitmapFactory.Options().apply { inSampleSize = 2 }
-                            resultado = BitmapFactory.decodeFile(path, options)
-                            snapshotFile.delete()
-                            break
-                        }
-                    }
+                    esValida = true
+                    break
                 }
-                delay(200) // Reintentar cada 200ms
+                delay(200)
             }
-
         } catch (e: Exception) {
             Log.e("ScanCam", "Error validando $urlRtsp: ${e.message}")
+            networkManager.logToConsole("DescubrimientoCamaras", "❌ Error RTSP en $urlRtsp: ${e.message}")
         } finally {
-            // Limpieza rigurosa de memoria nativa
             player?.stop()
             mediaObj?.release()
             player?.release()
             vlcCore?.release()
         }
 
-        return@withContext resultado
+        if (esValida) {
+            return@withContext extraerFrameEstaticoDeRtsp(urlRtsp)
+        }
+        return@withContext null
     }
 
     private fun extraerFrameEstaticoDeRtsp(urlRtsp: String): Bitmap {
