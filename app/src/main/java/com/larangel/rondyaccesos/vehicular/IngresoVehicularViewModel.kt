@@ -3,6 +3,7 @@ package com.larangel.rondyaccesos.vehicular
 import android.app.AlertDialog
 import android.app.Application
 import android.graphics.Bitmap
+import android.net.Uri
 import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -227,8 +228,15 @@ class IngresoVehicularViewModel(
                 camaraPlacaJson = mySettings.getJson("URL_CAMARA_PLACAS_INGRESO")
             val rstp_user= mySettings.getString("RSTP_USER", "admin")
             val rstp_pass= mySettings.getString("RSTP_PASS", "admin123")
+            val ipAProbar = "${camaraPlacaJson["ip"]?.jsonPrimitive?.content}:${camaraPlacaJson["port"]?.jsonPrimitive?.content}"
+            val sufijo = camaraPlacaJson["stream"]?.jsonPrimitive?.content
             // Valor de respaldo por defecto de tu script original si el caché está limpio
-            urlCamaraPlacasRtsp = "rtsp://${rstp_user}:${rstp_pass}}@${camaraPlacaJson["ip"]?.jsonPrimitive?.content}:${camaraPlacaJson["port"]?.jsonPrimitive?.content}/${camaraPlacaJson["stream"]?.jsonPrimitive?.content}"
+            val urlCompletaRtsp = Uri.Builder()
+                .scheme("rtsp")
+                .encodedAuthority("${Uri.encode(rstp_user)}:${Uri.encode(rstp_pass)}@$ipAProbar")
+                .appendPath(sufijo)
+                .build()
+            urlCamaraPlacasRtsp = urlCompletaRtsp.toString() //"rtsp://${rstp_user}:${rstp_pass}}@${camaraPlacaJson["ip"]?.jsonPrimitive?.content}:${camaraPlacaJson["port"]?.jsonPrimitive?.content}/${camaraPlacaJson["stream"]?.jsonPrimitive?.content}"
             mySettings.saveString("URL_CAMARA_PLACAS_PREFERIDA", urlCamaraPlacasRtsp)
         }
     }

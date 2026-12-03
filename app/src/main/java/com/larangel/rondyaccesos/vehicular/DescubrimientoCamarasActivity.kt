@@ -1,6 +1,7 @@
 package com.larangel.rondyaccesos.vehicular
 
 import android.graphics.*
+import android.net.Uri
 import android.os.Bundle
 import android.util.Log
 import android.view.*
@@ -36,12 +37,12 @@ class DescubrimientoCamarasActivity : AppCompatActivity() {
     private var miIp: String = ""
 
     private val sufijosStreamsProbar = listOf(
-        "stream",
+        "stream1",
+        "stream2",
         "h264_vga.sdp",
         "cam/realmonitor?channel=1&subtype=0",
         "cam/realmonitor?channel=1&subtype=1",
-        "stream1",
-        "stream2",
+        "stream",
         "Preview_01_main"
     )
 
@@ -152,7 +153,7 @@ class DescubrimientoCamarasActivity : AppCompatActivity() {
             val baseIp = segmentoCidr.substringBeforeLast(".") + "."
             val rstp_user= mySettings.getString("RSTP_USER", "admin")
             val rstp_pass= mySettings.getString("RSTP_PASS", "admin123")
-            val passwordCamara = "${rstp_user}:${rstp_pass}"
+            //val passwordCamara = "${rstp_user}:${rstp_pass}"
             val semaforo = kotlinx.coroutines.sync.Semaphore(15)
 
             val deferreds = (1..254).map { host ->
@@ -166,14 +167,19 @@ class DescubrimientoCamarasActivity : AppCompatActivity() {
                         if (verificarPuertoAbierto(ipAProbar, 554, timeoutMs = 800)) {
                             networkManager.logToConsole("DescubrimientoCamaras", "🔓 Puerto 554 abierto en IP: $ipAProbar. Validando RTSP...")
                             for (sufijo in sufijosStreamsProbar) {
-                                val urlCompletaRtsp = "rtsp://$passwordCamara@$ipAProbar:554/$sufijo"
-                                val bitmapCapturado = validarYCapturarFrameRtsp(urlCompletaRtsp)
+                                //val urlCompletaRtsp = "rtsp://$passwordCamara@$ipAProbar:554/$sufijo"
+                                val urlCompletaRtsp = Uri.Builder()
+                                    .scheme("rtsp")
+                                    .encodedAuthority("${Uri.encode(rstp_user)}:${Uri.encode(rstp_pass)}@${ipAProbar}:554")
+                                    .appendPath(sufijo)
+                                    .build()
+                                val bitmapCapturado = validarYCapturarFrameRtsp(urlCompletaRtsp.toString())
 
                                 if (bitmapCapturado != null) {
                                     networkManager.logToConsole("DescubrimientoCamaras", "✅ ¡Cámara ANPR encontrada!: $urlCompletaRtsp")
                                     withContext(Dispatchers.Main) {
-                                        listaUrlsEncontradas.add(urlCompletaRtsp)
-                                        listaCamarasAdapterData.add(Pair(urlCompletaRtsp, bitmapCapturado))
+                                        listaUrlsEncontradas.add(urlCompletaRtsp.toString())
+                                        listaCamarasAdapterData.add(Pair(urlCompletaRtsp.toString(), bitmapCapturado))
                                         adapter.notifyDataSetChanged()
                                     }
                                     break
@@ -223,12 +229,14 @@ class DescubrimientoCamarasActivity : AppCompatActivity() {
     }
 
     private suspend fun validarYCapturarFrameRtsp(urlRtsp: String): Bitmap? = withContext(Dispatchers.IO) {
-        var esValida = false
+        var snapshotBitmap: Bitmap? = null
+        var streamConectado = false
         val vlcArgs = ArrayList<String>().apply {
             add("--rtsp-tcp")
-            add("--network-caching=300")
+            add("--network-caching=500")
             add("--no-audio")
             add("--no-stats")
+            add("--swscale-mode=0")
         }
 
         var vlcCore: LibVLC? = null
@@ -238,37 +246,78 @@ class DescubrimientoCamarasActivity : AppCompatActivity() {
         try {
             vlcCore = LibVLC(this@DescubrimientoCamarasActivity, vlcArgs)
             player = MediaPlayer(vlcCore)
-            mediaObj = Media(vlcCore, android.net.Uri.parse(urlRtsp))
 
+            withContext(Dispatchers.Main) {
+                val dummyLayout = findViewById<org.videolan.libvlc.util.VLCVideoLayout>(R.id.vlcDummySurface)
+                if (dummyLayout != null) {
+                    player.attachViews(dummyLayout, null, true, false)
+                }
+            }
+
+            mediaObj = Media(vlcCore, android.net.Uri.parse(urlRtsp)).apply {
+                setHWDecoderEnabled(false, false) // Usar software decoding para máxima compatibilidad RTSP
+            }
             mediaObj.addOption(":clock-jitter=0")
             mediaObj.addOption(":clock-synchro=0")
-            mediaObj.addOption(":rtsp-caching=300")
 
             player.media = mediaObj
             player.play()
 
-            val timeout = 4000L
+            val timeout = 8000L
             val startTime = System.currentTimeMillis()
 
             while (System.currentTimeMillis() - startTime < timeout) {
                 if (player?.isPlaying == true) {
-                    esValida = true
-                    break
+                    streamConectado = true
+                    delay(800)
+
+                    val snapshotFile = java.io.File(cacheDir, "snap_${System.currentTimeMillis()}.png")
+                    val path = snapshotFile.absolutePath
+
+                    val exito = try {
+                        val method = player.javaClass.getMethod(
+                            "takeSnapshot",
+                            Int::class.javaPrimitiveType,
+                            String::class.java,
+                            Int::class.javaPrimitiveType,
+                            Int::class.javaPrimitiveType
+                        )
+                        method.invoke(player, 0, path, 300, 200) as Boolean
+                    } catch (e: Exception) {
+                        false
+                    }
+
+                    if (exito) {
+                        delay(400)
+                        if (snapshotFile.exists() && snapshotFile.length() > 0) {
+                            val options = BitmapFactory.Options().apply { inSampleSize = 2 }
+                            snapshotBitmap = BitmapFactory.decodeFile(path, options)
+                            snapshotFile.delete()
+                            if (snapshotBitmap != null) break
+                        }
+                    } else {
+                        // Si isPlaying es true pero takeSnapshot no está soportado en este binario
+                        break
+                    }
                 }
-                delay(200)
+                delay(300)
             }
         } catch (e: Exception) {
             Log.e("ScanCam", "Error validando $urlRtsp: ${e.message}")
-            networkManager.logToConsole("DescubrimientoCamaras", "❌ Error RTSP en $urlRtsp: ${e.message}")
         } finally {
+            withContext(Dispatchers.Main) {
+                try {
+                    player?.detachViews()
+                } catch (e: Exception) {}
+            }
             player?.stop()
             mediaObj?.release()
             player?.release()
             vlcCore?.release()
         }
 
-        if (esValida) {
-            return@withContext extraerFrameEstaticoDeRtsp(urlRtsp)
+        if (streamConectado) {
+            return@withContext snapshotBitmap ?: extraerFrameEstaticoDeRtsp(urlRtsp)
         }
         return@withContext null
     }

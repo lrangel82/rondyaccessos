@@ -53,11 +53,11 @@
         android:textColor="#FFFFFF"
         android:visibility="visible" />
 
-    <!-- VLCVideoLayout dummy para que LibVLC active el pipeline vout y permita tomar snapshots -->
+    <!-- VLCVideoLayout para que LibVLC renderice y permita tomar snapshots reales de la cámara -->
     <org.videolan.libvlc.util.VLCVideoLayout
         android:id="@+id/vlcDummySurface"
-        android:layout_width="1dp"
-        android:layout_height="1dp"
+        android:layout_width="300dp"
+        android:layout_height="200dp"
         android:visibility="gone" />
 
     <!-- Grid controlado para renderizar las tarjetas con los cuadros capturados -->
